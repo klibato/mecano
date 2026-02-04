@@ -10,6 +10,45 @@
 local AllMechanics =  {}
 local vehData = {}
 
+-- Helper: Check if player is a mechanic
+local function IsMechanic(source)
+    local pJob = dusa.getJob(source)
+    if not pJob then return false end
+    for _, v in pairs(Config.Mechanics) do
+        if v.job == pJob.name then return true end
+    end
+    return false
+end
+
+-- Helper: Get player's mechanic shop id (or nil)
+local function GetPlayerMechanicId(source)
+    local pJob = dusa.getJob(source)
+    if not pJob then return nil end
+    for _, v in pairs(Config.Mechanics) do
+        if v.job == pJob.name then return v.id end
+    end
+    return nil
+end
+
+-- Helper: Check if player is boss/has specific permission for a mechanic shop
+local function HasPermission(source, id, permName)
+    local pJob = dusa.getJob(source)
+    if not pJob then return false end
+    local grade = pJob.grade
+    if dusa.framework == 'qb' then grade = pJob.grade.level end
+    for _, v in ipairs(dusa.AllMechanics) do
+        if tonumber(v.m_id) == tonumber(id) then
+            local ranks = json.decode(v.ranks)
+            for _, rank in pairs(ranks) do
+                if tonumber(rank.id) == tonumber(grade) then
+                    return rank[permName] == true
+                end
+            end
+        end
+    end
+    return false
+end
+
 CreateThread(function()
     if dusa.framework == 'qb' then
         MySQL.Async.fetchAll("SELECT * FROM player_vehicles",{}, function(result)
@@ -253,6 +292,7 @@ end)
 
 RegisterServerEvent('dusa_mechanic:sv:removeMoney', function(money, type, id)
     local source = source
+    if not IsMechanic(source) then return end
     local pJob = dusa.getJob(source)
     if type == 'company' then
         for _, v in ipairs(dusa.AllMechanics) do
@@ -281,17 +321,6 @@ RegisterServerEvent('dusa_mechanic:sv:syncBlips', function()
     end
 end)
 
-RegisterServerEvent('dusa_mechanic:sv:updateMechanic', function()
-    local source = source
-    id = 'ASDASD'
-    for _, v in ipairs(dusa.AllMechanics) do
-        if tonumber(v.m_id) == tonumber(id) then
-            dusa.mechanic = v
-            cb(v)
-        end
-    end
-end)
-
 RegisterNetEvent("dusa_mechanic:sv:findIdentifier", function(plysrc)
     local source = source
     local otherPlayer = plysrc
@@ -306,18 +335,9 @@ RegisterServerEvent('dusa_mechanic:sv:getRanks', function(mid)
     end
 end)
 
--- RegisterServerEvent('dusa_mechanic:sv:saveTuning', function(tuning)
---     Tunings = tuning
---     for k, v in pairs(tuning) do
---         MySQL.Async.execute('UPDATE owned_vehicles SET tuning = @tuning WHERE plate = @plate', {
---             ['@tuning'] = json.encode(v),
---             ['@plate'] = k,
---         }, function(rowsChanged) end)
---     end
--- end)
-
 RegisterServerEvent('dusa_mechanic:sv:updateRank', function(id, data)
     local source = source
+    if not HasPermission(source, id, 'managePerm') then return end
     for _, v in ipairs(dusa.AllMechanics) do
         if v.m_id == id then
             -- update ranks table
@@ -335,6 +355,7 @@ end)
 
 RegisterServerEvent('dusa_mechanic:sv:promote', function(data, id)
     local source = source
+    if not HasPermission(source, id, 'updateRank') then return end
     local tPlayer = dusa.getPlayerFromIdentifier(data.identifier)
     local tSource = dusa.playerSrc(tPlayer)
     local tJob = dusa.getJob(tSource)
@@ -359,6 +380,7 @@ end)
 
 RegisterServerEvent('dusa_mechanic:sv:demote', function(data, id)
     local source = source
+    if not HasPermission(source, id, 'updateRank') then return end
     local tPlayer = dusa.getPlayerFromIdentifier(data.identifier)
     local tSource = dusa.playerSrc(tPlayer)
     local tJob = dusa.getJob(tSource)
@@ -385,6 +407,7 @@ local employees = {}
 local including = {}
 RegisterServerEvent('dusa_mechanic:sv:addEmployee', function(data, id)
     local source = source
+    if not HasPermission(source, id, 'addEmployee') then return end
     local pJob = dusa.getJob(source)
     local tPlayer = dusa.getPlayerFromIdentifier(data.identifier)
     local tSource = dusa.playerSrc(tPlayer)
@@ -552,6 +575,8 @@ end)
 
 RegisterServerEvent('dusa_mechanic:sv:vault', function(type, data, id)
     local source = source
+    if type == 'withdraw' and not HasPermission(source, id, 'withdraw') then return end
+    if type == 'deposit' and not HasPermission(source, id, 'deposit') then return end
     local playerMoney = dusa.getMoney(source, 'cash')
     local pJob = dusa.getJob(source)
     for _, v in ipairs(dusa.AllMechanics) do
@@ -590,11 +615,11 @@ end)
 
 RegisterServerEvent('dusa_mechanic:sv:setFee', function(data, id)
     local source = source
+    if not HasPermission(source, id, 'updateWashPrice') then return end
     local pJob = dusa.getJob(source)
     for _, v in ipairs(dusa.AllMechanics) do
         if tonumber(v.m_id) == tonumber(id) then
             local mechanicTable = json.decode(v.mechanic)
-            -- data.fee = fee amount
             mechanicTable.fee = data.fee
             TriggerClientEvent('dusa_mechanic:cl:updateFee', -1, mechanicTable.fee, pJob.name)
             v.mechanic = json.encode(mechanicTable)
@@ -608,11 +633,11 @@ end)
 
 RegisterServerEvent('dusa_mechanic:sv:setDiscount', function(data, id)
     local source = source
+    if not HasPermission(source, id, 'updateDiscount') then return end
     local pJob = dusa.getJob(source)
     for _, v in ipairs(dusa.AllMechanics) do
         if tonumber(v.m_id) == tonumber(id) then
             local mechanicTable = json.decode(v.mechanic)
-            -- data.fee = fee amount
             mechanicTable.discount = data.discount
             TriggerClientEvent('dusa_mechanic:cl:updateDiscount', -1, mechanicTable.discount, pJob.name)
             v.mechanic = json.encode(mechanicTable)
@@ -626,11 +651,11 @@ end)
 
 RegisterServerEvent('dusa_mechanic:sv:setName', function(data, id)
     local source = source
+    if not HasPermission(source, id, 'updateMechanicName') then return end
     local pJob = dusa.getJob(source)
     for _, v in pairs(dusa.AllMechanics) do
         if tonumber(v.m_id) == tonumber(id) then
             local mechanicTable = json.decode(v.mechanic)
-            -- data.fee = fee amount
             mechanicTable.name = data.name
             TriggerClientEvent('dusa_mechanic:cl:updateName', -1, mechanicTable.name, pJob.name)
             v.mechanic = json.encode(mechanicTable)
@@ -644,6 +669,7 @@ end)
 
 RegisterServerEvent('dusa_mechanic:sv:kickStaff', function(data, id)
     local source = source
+    if not HasPermission(source, id, 'kickEmployee') then return end
     local tPlayer = dusa.getPlayerFromIdentifier(data.staff.identifier)
     local tSource = dusa.playerSrc(tPlayer)
     local pJob = dusa.getJob(source)
@@ -685,6 +711,9 @@ RegisterServerEvent('dusa_mechanic:sv:kickStaff', function(data, id)
 end)
 
 addElement = function(section, data)
+    local source = source
+    if not IsMechanic(source) then return end
+    if not data or not data.plate then return end
     local fitment, tuning
     if not vehData[data.plate] then
         vehData[data.plate] = {}
@@ -739,6 +768,8 @@ end
 RegisterServerEvent("dusa_mechanic:sv:addElement", addElement)
 
 RegisterServerEvent("dusa_mechanic:sv:saveModification", function(plate, props)
+    local source = source
+    if not IsMechanic(source) then return end
     if plate and props then
         if dusa.framework == 'qb' then
             MySQL.Async.execute("UPDATE player_vehicles SET mods = @mods WHERE plate = @plate",{
@@ -790,6 +821,16 @@ end)
 
 RegisterServerEvent('dusa_mechanic:sv:craftItem', function(data)
     local source = source
+    if not IsMechanic(source) then return end
+    if not data or not data.item or not data.required then return end
+    -- Verify player has all required items before crafting
+    for k, v in pairs(data.required) do
+        local item = dusa.getItem(source, v.item)
+        if not item then return end
+        local count = 0
+        if dusa.framework == 'esx' then count = item.count elseif dusa.framework == 'qb' then count = item.amount end
+        if count < v.count then return end
+    end
     dusa.addItem(source, data.item)
     for k,v in pairs(data.required) do
         dusa.removeItem(source, v.item, v.count)
@@ -817,6 +858,9 @@ end
 local elevators = {}
 
 RegisterNetEvent('dusa_carlift:server:deleteEntity', function(entity)
+    local source = source
+    if not IsMechanic(source) then return end
+    if not DoesEntityExist(entity) then return end
     DeleteEntity(entity)
 end)
 
@@ -869,51 +913,6 @@ else
         end
     end)
 end
-
--- SAVE & SYNC STANCER
--- SetStancer = function(entity)
---     if DoesEntityExist(entity) and GetEntityPopulationType(entity) == 7 and GetEntityType(entity) == 2 then
---         local plate = GetVehicleNumberPlateText(entity)
---         if vehData[plate] then
---             if vehData[plate]["fitment"] then
---                 Entity(entity).state:set('stancer',vehData[plate]["fitment"],true)
---             end
---         end
---     end
--- end
-
--- AddStateBagChangeHandler('VehicleProperties' --[[key filter]], nil --[[bag filter]], function(bagName, key, value, _unused, replicated)
--- 	Wait(0)
--- 	local net = tonumber(bagName:gsub('entity:', ''), 10)
--- 	if not value then return end
---     local entity = NetworkGetEntityFromNetworkId(net)
---     Wait(1000)
---     if DoesEntityExist(entity) then
---         SetStancer(entity) -- compatibility with ESX onesync server setter vehicle spawn
---     end
--- end)
-
--- AddEventHandler('entityCreated', function(entity)
---     local entity = entity
---     Wait(1000)
---     SetStancer(entity)
--- end)
-
--- AddEventHandler('entityRemoved', function(entity)
---     local entity = entity
---     if DoesEntityExist(entity) and GetEntityPopulationType(entity) == 7 and GetEntityType(entity) == 2 then
---         local ent = Entity(entity).state
---         if ent.stancer then
---             local plate = GetVehicleNumberPlateText(entity)
---             local data = {
---                 plate = plate,
---                 fitment = ent.stancer
---             }
---             TriggerEvent("dusa_mechanic:sv:addElement", "fitment", data)
---         end
---     end
--- end)
-
 
 RegisterServerEvent("dusa_mechanic:server:useNitro", function(vehicleId)
     TriggerClientEvent("dusa_mechanic:client:useNitro", -1, vehicleId)
